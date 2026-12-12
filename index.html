@@ -411,22 +411,7 @@
 
     <!-- 頁面 3: 帳戶與科目設定 -->
     <section id="page-settings" class="page-content space-y-5">
-        <!-- 資料備份與還原區塊 -->
-        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <h2 class="text-base font-bold text-slate-800 mb-1.5">💾 本機備份與安裝</h2>
-            <p class="text-xs sm:text-sm text-slate-500 mb-4">除了透過左上角選單連結 Google 雲端自動同步外，也可以手動匯出／匯入 JSON 備份檔。</p>
-            <div class="flex flex-wrap gap-3">
-                <button onclick="triggerBackup()" class="px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition">
-                    匯出備份 (JSON)
-                </button>
-                <button onclick="document.getElementById('importFile').click()" class="px-4 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition">
-                    匯入備份 (JSON)
-                </button>
-                <button onclick="handleInstallApp()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition">
-                    📲 安裝到手機桌面
-                </button>
-            </div>
-        </div>
+        
 
         <!-- 自訂帳戶科目管理 -->
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
@@ -1209,14 +1194,19 @@
         }
     }
 
-    function detectDefaultMonth(data) {
-        const now = new Date();
-        const ym = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
-        if (data.months.includes(ym)) return ym;
-        const populated = data.months.filter(m => data.records[m] && Object.keys(data.records[m]).length > 0);
-        if (populated.length > 0) return populated[populated.length - 1];
-        return data.months[data.months.length - 1] || ym;
-    }
+	function detectDefaultMonth(data) {
+		const now = new Date();
+		// 改抓「上個月」（固定設為 1 號，避免 3/31 往前推算時跨月出錯，1 月也會自動退回去年 12 月）
+		const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+		const ym = `${prev.getFullYear()}/${String(prev.getMonth() + 1).padStart(2, '0')}`;
+		if (data.months.includes(ym)) return ym;
+		const populated = data.months.filter(m => data.records[m] && Object.keys(data.records[m]).length > 0);
+		if (populated.length > 0) return populated[populated.length - 1];
+		return data.months[data.months.length - 1] || ym;
+	}
+   
+   
+   
 
     let appData = loadAppData();
     let currentSelectedMonth = detectDefaultMonth(appData);
