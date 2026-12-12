@@ -1,0 +1,23 @@
+{
+  "name": "滿月記帳表",
+  "short_name": "滿月記帳",
+  "start_url": "/moon-finance/",
+  "scope": "/moon-finance/",
+  "display": "standalone",
+  "background_color": "#17253d",
+  "theme_color": "#17253d",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
