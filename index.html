@@ -1,0 +1,1799 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+
+    <!-- 🌟 引入 Google Identity Services (Google 第三方登入與雲端硬碟授權) -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+    <!-- 🌟 Google Search Console 網站驗證 -->
+    <meta name="google-site-verification" content="F1GcsZctUn1b2-sDdkq5oWaiesOAo90eAHbPjjK2ta0" />
+
+    <!-- 🌟 反快取設定：確保手機開啟時抓取最新版本 -->
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+
+    <!-- 📲 手機安裝 (PWA / 加入主畫面) 專屬設定 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#17253d">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="滿月記帳">
+    <link rel="apple-touch-icon" href="./icon.png">
+    <link rel="icon" type="image/png" href="./icon.png">
+
+    <title>滿月記帳表 - 個人淨值與外幣自動換算管理系統</title>
+
+    <!-- Tailwind CSS & Chart.js CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --text-color: #1e293b;
+            --border-color: #e2e8f0;
+            --success-color: #10b981;
+            --danger-color: #e11d48;
+            --nav-height: 65px;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Microsoft JhengHei, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 0;
+            padding-bottom: calc(var(--nav-height) + 30px);
+            -webkit-tap-highlight-color: transparent;
+        }
+        body::-webkit-scrollbar { display: none; }
+
+        .app-container {
+            max-width: 1024px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+
+        /* 頂部固定標題列 */
+        .header-container {
+            display: flex; align-items: center; justify-content: center;
+            position: sticky; top: 0;
+            background-color: #ffffff; z-index: 998;
+            height: 58px; padding: 0 16px;
+            border-bottom: 1px solid var(--border-color);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+        }
+        .hamburger-btn {
+            position: absolute; left: 12px; background: none; border: none;
+            font-size: 1.5rem; cursor: pointer; color: var(--text-color); padding: 5px;
+        }
+        .privacy-btn {
+            position: absolute; left: 50px; background: #f1f5f9; border: 1px solid #e2e8f0;
+            border-radius: 50%; width: 34px; height: 34px;
+            display: inline-flex; align-items: center; justify-content: center;
+            font-size: 1rem; cursor: pointer; transition: background 0.2s;
+        }
+        .privacy-btn.active { background: #1e293b; color: #fff; border-color: #1e293b; }
+
+        /* 隱私模式模糊效果 */
+        body.privacy-on .privacy-blur {
+            filter: blur(6px);
+            transition: filter 0.2s;
+        }
+        body.privacy-on .privacy-blur:focus {
+            filter: none;
+        }
+
+        /* 側邊選單 */
+        .sidebar-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 10000;
+            opacity: 0; visibility: hidden; transition: opacity 0.3s;
+        }
+        .sidebar-overlay.active { opacity: 1; visibility: visible; }
+
+        .sidebar {
+            position: fixed; top: 0; left: 0; width: 270px; height: 100%;
+            background: #fff; z-index: 10001;
+            box-shadow: 2px 0 12px rgba(0,0,0,0.12);
+            transform: translateX(-100%);
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            padding: 20px 20px 40px 20px; box-sizing: border-box;
+            display: flex; flex-direction: column;
+            overflow-y: auto; -webkit-overflow-scrolling: touch;
+            scrollbar-width: none; -ms-overflow-style: none;
+        }
+        .sidebar::-webkit-scrollbar { display: none; }
+        .sidebar.active { transform: translateX(0); }
+
+        .sidebar-header {
+            font-size: 1.2rem; font-weight: bold; margin-bottom: 15px;
+            color: var(--primary-color);
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .close-btn { background: none; border: none; font-size: 1.8rem; color: #888; cursor: pointer; line-height: 1; }
+        .sidebar-item {
+            padding: 13px 10px; border-radius: 8px; margin-bottom: 6px;
+            color: #334155; font-weight: 600; cursor: pointer; font-size: 0.95rem;
+            display: flex; align-items: center; gap: 10px; transition: background 0.2s;
+        }
+        .sidebar-item:hover, .sidebar-item:active { background: #f1f5f9; color: var(--primary-color); }
+
+        /* ☁️ 雲端連線狀態與提示膠囊 */
+        .cloud-status-pill {
+            position: absolute; right: 12px;
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 5px 10px; border-radius: 16px;
+            font-size: 0.75rem; font-weight: bold;
+            border: 1px solid transparent; cursor: pointer;
+            transition: background 0.2s, transform 0.1s; white-space: nowrap;
+        }
+        .cloud-status-pill:active { transform: scale(0.96); }
+        .cloud-status-pill.online { background: #e6f9f0; color: #15803d; border-color: #bbf7d0; }
+        .cloud-status-pill.offline { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+        .cloud-status-pill.syncing { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+        .cloud-status-pill.local { background: #f1f5f9; color: #64748b; border-color: #e2e8f0; }
+
+        .sidebar-cloud-badge {
+            font-size: 0.78rem; font-weight: bold; padding: 6px 10px; border-radius: 6px;
+            display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        }
+        .sidebar-cloud-badge.online { background: #e6f9f0; color: #15803d; }
+        .sidebar-cloud-badge.offline { background: #fff7ed; color: #c2410c; }
+
+        .cloud-toast {
+            position: fixed; bottom: calc(var(--nav-height) + 14px); left: 50%;
+            transform: translateX(-50%); background: #1e293b; color: #fff;
+            padding: 10px 14px; border-radius: 10px;
+            box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+            display: none; align-items: center; gap: 10px;
+            z-index: 9998; font-size: 0.85rem; max-width: 92%; box-sizing: border-box;
+        }
+        .cloud-toast button {
+            background: #f59e0b; color: #fff; border: none; padding: 5px 10px;
+            border-radius: 6px; font-weight: bold; font-size: 0.8rem; cursor: pointer; white-space: nowrap;
+        }
+
+        /* 全螢幕載入遮罩 */
+        #loadingOverlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255,255,255,0.92); z-index: 9999;
+            display: none; justify-content: center; align-items: center;
+            flex-direction: column; gap: 10px;
+            font-size: 1.1rem; font-weight: bold; color: var(--primary-color);
+        }
+
+        /* 底部導覽列 */
+        .bottom-nav {
+            position: fixed; bottom: 0; left: 0; width: 100%; height: var(--nav-height);
+            background: #fff; border-top: 1px solid #e2e8f0;
+            display: flex; justify-content: space-around; align-items: center;
+            z-index: 1000; box-shadow: 0 -2px 10px rgba(0,0,0,0.06);
+        }
+        .nav-item { flex: 1; text-align: center; padding: 8px 0; color: #64748b; font-size: 0.78rem; cursor: pointer; user-select: none; }
+        .nav-item.active { color: var(--primary-color); font-weight: bold; }
+        .nav-icon { display: block; font-size: 1.35rem; margin-bottom: 2px; }
+
+        /* 頁面切換 */
+        .page-content { display: none; animation: fadeIn 0.2s; }
+        .page-content.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* 彈窗樣式 */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.55); z-index: 10005;
+            display: none; justify-content: center; align-items: center;
+            padding: 20px; box-sizing: border-box;
+        }
+        .modal-content {
+            background: #fff; width: 100%; max-width: 400px; padding: 20px;
+            border-radius: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            animation: fadeIn 0.2s forwards;
+        }
+
+        /* 隱藏 Netlify 自動插入的浮動標籤 */
+        a[href*="netlify.com"],
+        iframe[src*="netlify"],
+        [class*="netlify"],
+        [id*="netlify"] {
+            display: none !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+    </style>
+</head>
+<body>
+
+<!-- 載入遮罩 -->
+<div id="loadingOverlay">
+    <div>⏳ 處理中，請稍候...</div>
+</div>
+
+<!-- 📲 安裝到手機教學彈窗 -->
+<div id="installGuideModal" class="modal-overlay" onclick="closeInstallGuide()">
+    <div class="modal-content" onclick="event.stopPropagation()">
+        <h3 class="text-lg font-bold text-center text-slate-800 mb-3">📲 安裝到手機桌面</h3>
+        <div class="text-sm leading-relaxed text-slate-600">
+            <p class="mb-3">將這個網頁加入手機主畫面後，就可以像一般 App 一樣全螢幕開啟使用：</p>
+            <div class="bg-slate-50 p-3 rounded-lg mb-3 border border-slate-200">
+                <strong>🤖 Android (Chrome)：</strong><br>
+                點擊右上角 <strong>⋮ 選單</strong> → 選擇「<strong>安裝應用程式</strong>」或「<strong>加到主畫面</strong>」。
+            </div>
+            <div class="bg-slate-50 p-3 rounded-lg mb-4 border border-slate-200">
+                <strong>🍎 iPhone / iPad (Safari)：</strong><br>
+                點擊下方 <strong>分享圖示 (↑)</strong> → 往下滑選擇「<strong>加入主畫面</strong>」→ 點擊「<strong>新增</strong>」。
+            </div>
+        </div>
+        <button type="button" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition" onclick="closeInstallGuide()">知道了</button>
+    </div>
+</div>
+
+<!-- 頂部固定標題列 -->
+<header class="header-container">
+    <button class="hamburger-btn" onclick="openSidebar()" title="開啟選單">☰</button>
+    <button type="button" id="privacyToggleBtn" class="privacy-btn" onclick="togglePrivacyMode()" title="切換隱私遮蔽模式">👁️</button>
+    <h1 id="appHeaderTitle" class="text-lg font-bold text-slate-800 tracking-tight m-0">🌕 滿月記帳</h1>
+    <button type="button" id="headerCloudStatus" class="cloud-status-pill local" onclick="handleCloudStatusClick()" title="雲端連線狀態">☁️ 本機</button>
+</header>
+
+<!-- 側邊欄遮罩與選單 -->
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
+<div class="sidebar" id="sidebarMenu">
+    <div class="sidebar-header">
+        <span>選單</span>
+        <button class="close-btn" onclick="closeSidebar()">&times;</button>
+    </div>
+
+    <!-- ☁️ Google 帳號登入與雲端備份面板 -->
+    <div style="padding: 10px 0 14px 0; border-bottom: 1px solid #eee; margin-bottom: 10px;">
+        <button type="button" id="btnSingleLogin" onclick="authorizeDrive()" style="width:100%; padding:12px; background:#4285F4; color:white; border:none; border-radius:8px; font-weight:bold; cursor:pointer; font-size:0.9rem; box-shadow:0 2px 4px rgba(0,0,0,0.1);">
+            🌐 登入並連線 Google 雲端
+        </button>
+
+        <div id="userInfoDisplay" style="display:none; flex-direction:column; gap:10px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <img id="userAvatar" src="" style="width:36px; height:36px; border-radius:50%; border:2px solid var(--primary-color);">
+                <div style="flex:1; min-width:0;">
+                    <div id="userName" style="font-size:0.9rem; font-weight:bold; color:#333; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+                    <div id="userEmail" style="font-size:0.75rem; color:#888; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+                </div>
+            </div>
+            <div id="sidebarCloudStatus" class="sidebar-cloud-badge offline">🟠 雲端已斷線（重整或逾時）</div>
+            <button type="button" id="btnReconnectDrive" onclick="authorizeDrive('sync_if_needed')" style="width:100%; background:#f59e0b; color:#fff; border:none; padding:9px; border-radius:6px; font-size:0.85rem; font-weight:bold; cursor:pointer;">🔄 重新連線 Google 雲端</button>
+
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <button type="button" onclick="manualBackup()" style="flex:1; background:#10b981; border:none; padding:8px; border-radius:6px; font-size:0.82rem; font-weight:bold; cursor:pointer; color:#fff;">⬆️ 備份上傳</button>
+                <button type="button" onclick="syncFromCloud(false)" style="flex:1; background:#f59e0b; border:none; padding:8px; border-radius:6px; font-size:0.82rem; font-weight:bold; cursor:pointer; color:#fff;">📥 還原下載</button>
+                <button type="button" onclick="handleGoogleLogout()" style="flex:1 1 100%; background:#f1f5f9; border:none; padding:8px; border-radius:6px; font-size:0.82rem; font-weight:bold; cursor:pointer; color:#475569;">登出帳號</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 側邊欄功能項目 -->
+    <div class="sidebar-item" onclick="handleInstallApp(); closeSidebar();">📲 安裝到手機桌面</div>
+    <div class="sidebar-item" onclick="triggerBackup(); closeSidebar();">💾 匯出備份 (JSON)</div>
+    <div class="sidebar-item" onclick="document.getElementById('importFile').click(); closeSidebar();">📥 匯入備份 (JSON)</div>
+    <div class="sidebar-item" onclick="clearAllData(); closeSidebar();" style="color: var(--danger-color);">🗑️ 重置所有資料</div>
+</div>
+
+<!-- 主內容區 -->
+<main class="app-container">
+
+    <!-- 頁面 1: 記帳與月度填寫 -->
+    <section id="page-entry" class="page-content active space-y-4">
+        <!-- 摘要卡片 -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div class="text-xs font-medium text-slate-500">當前月份</div>
+                <div id="stat-month" class="text-lg sm:text-xl font-bold text-slate-800 mt-1">2026/09</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div class="text-xs font-medium text-slate-500">總資產 (台幣)</div>
+                <div id="stat-assets" class="text-lg sm:text-xl font-bold text-emerald-600 mt-1">$0</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div class="text-xs font-medium text-slate-500">總負債與開銷</div>
+                <div id="stat-liabilities" class="text-lg sm:text-xl font-bold text-rose-600 mt-1">$0</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div class="text-xs font-medium text-slate-500">個人淨值 (月成長)</div>
+                <div class="flex flex-wrap items-baseline gap-1.5 mt-1">
+                    <span id="stat-networth" class="text-lg sm:text-xl font-bold text-blue-600">$0</span>
+                    <span id="stat-growth" class="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">0%</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 🎯 淨值目標進度條 -->
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex justify-between items-center mb-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-sm font-bold text-slate-700">🎯 淨值目標進度</span>
+                    <span id="goal-percent-badge" class="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">0%</span>
+                </div>
+                <button type="button" onclick="promptEditGoal()" class="text-xs text-blue-600 hover:text-blue-800 font-semibold">設定目標</button>
+            </div>
+            <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                <div id="goal-progress-bar" class="bg-gradient-to-r from-blue-500 to-emerald-500 h-2.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+            <div class="flex justify-between items-center mt-1.5 text-xs text-slate-500">
+                <span id="goal-status-text">距離目標還差 $0</span>
+                <span id="goal-target-text">目標：$2,000,000</span>
+            </div>
+        </div>
+
+        <!-- 控制欄 -->
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap gap-3 items-center justify-between">
+            <div class="flex flex-wrap items-center gap-2">
+                <label class="text-sm font-semibold text-slate-700">月份：</label>
+                <select id="monthSelect" onchange="onMonthChange()" class="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-medium focus:ring-2 focus:ring-blue-500"></select>
+                <button type="button" onclick="addNewMonthPrompt()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-2.5 py-1.5 rounded-lg transition">+ 新增</button>
+                <button type="button" onclick="copyFromPrevMonth()" class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold px-2.5 py-1.5 rounded-lg transition">📋 帶入上月</button>
+            </div>
+            <div class="flex items-center space-x-2 w-full sm:w-auto justify-end">
+                <button type="button" id="saveMonthBtn" onclick="saveCurrentMonthValues()" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-sm font-semibold shadow-sm transition">儲存本月金額</button>
+            </div>
+        </div>
+
+        <!-- 月度金額填寫表單（依大類分組） -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white p-4 sm:p-5 rounded-xl border border-emerald-100 shadow-sm">
+                <div class="flex justify-between items-center pb-3 border-b border-emerald-100">
+                    <h3 class="text-base font-bold text-emerald-800">🟢 資產帳戶 (依大類分組)</h3>
+                    <span id="subtotal-assets" class="text-sm font-semibold text-emerald-600">$0</span>
+                </div>
+                <div id="assets-inputs" class="mt-3 space-y-4"></div>
+            </div>
+            <div class="bg-white p-4 sm:p-5 rounded-xl border border-rose-100 shadow-sm">
+                <div class="flex justify-between items-center pb-3 border-b border-rose-100">
+                    <h3 class="text-base font-bold text-rose-800">🔴 負債與開銷</h3>
+                    <span id="subtotal-liabilities" class="text-sm font-semibold text-rose-600">$0</span>
+                </div>
+                <div id="liabilities-inputs" class="mt-3 space-y-2"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 頁面 2: 圖表分析 -->
+    <section id="page-charts" class="page-content space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm col-span-1 lg:col-span-2">
+                <div class="flex flex-wrap justify-between items-center mb-4 gap-2">
+                    <h3 class="text-base font-bold text-slate-800">📈 淨值走勢與資產負債歷程</h3>
+                    <span class="text-xs text-slate-400">折線為個人淨值，柱狀為總資產與負債</span>
+                </div>
+                <div class="relative h-72 sm:h-80 w-full">
+                    <canvas id="netWorthChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 新增：大類資產配置 -->
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-base font-bold text-slate-800">🗂️ 資產大類配置 (現金 vs. 投資)</h3>
+                    <span id="category-donut-label" class="text-xs text-slate-500 font-medium"></span>
+                </div>
+                <div class="relative h-72 flex justify-center">
+                    <canvas id="categoryBreakdownChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 優化：各帳戶資產配置（圖例置底 + <2% 合併為其他） -->
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-base font-bold text-slate-800">🍩 各帳戶資產分佈</h3>
+                    <span id="donut-month-label" class="text-xs text-slate-500 font-medium"></span>
+                </div>
+                <div class="relative h-80 flex justify-center">
+                    <canvas id="assetBreakdownChart"></canvas>
+                </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm col-span-1 lg:col-span-2">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-base font-bold text-slate-800">📊 淨值月成長率 (%)</h3>
+                    <span class="text-xs text-slate-400">綠色正成長，紅色負成長</span>
+                </div>
+                <div class="relative h-64 w-full">
+                    <canvas id="growthRateChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 頁面 3: 帳戶與科目設定 -->
+    <section id="page-settings" class="page-content space-y-5">
+        <!-- 資料備份與還原區塊 -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <h2 class="text-base font-bold text-slate-800 mb-1.5">💾 本機備份與安裝</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mb-4">除了透過左上角選單連結 Google 雲端自動同步外，也可以手動匯出／匯入 JSON 備份檔。</p>
+            <div class="flex flex-wrap gap-3">
+                <button onclick="triggerBackup()" class="px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition">
+                    匯出備份 (JSON)
+                </button>
+                <button onclick="document.getElementById('importFile').click()" class="px-4 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition">
+                    匯入備份 (JSON)
+                </button>
+                <button onclick="handleInstallApp()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition">
+                    📲 安裝到手機桌面
+                </button>
+            </div>
+        </div>
+
+        <!-- 自訂帳戶科目管理 -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <h2 class="text-base font-bold text-slate-800 mb-1.5">⚙️ 自訂帳戶科目管理</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mb-5">新增或修改科目與大類分組。若科目屬於外幣，設定外幣代碼即可於記帳時自動換算台幣。</p>
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-wrap gap-3 items-end mb-5">
+                <div class="flex-1 min-w-[150px]">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">科目名稱</label>
+                    <input type="text" id="newAccountName" placeholder="例如：外幣(中信)..." class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="w-32">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">類別</label>
+                    <select id="newAccountType" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500">
+                        <option value="asset">資產</option>
+                        <option value="liability">負債/開銷</option>
+                    </select>
+                </div>
+                <div class="w-32">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">大類分組</label>
+                    <select id="newAccountCategory" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500">
+                        <option value="台幣現金">台幣現金</option>
+                        <option value="外幣存款">外幣存款</option>
+                        <option value="投資理財">投資理財</option>
+                        <option value="虛擬貨幣">虛擬貨幣</option>
+                        <option value="負債與開銷">負債與開銷</option>
+                    </select>
+                </div>
+                <div class="w-28">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">幣別預設</label>
+                    <select id="newAccountCurrency" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500">
+                        <option value="TWD">台幣 (TWD)</option>
+                        <option value="USD">美元 (USD)</option>
+                        <option value="JPY">日圓 (JPY)</option>
+                        <option value="EUR">歐元 (EUR)</option>
+                        <option value="CNY">人民幣 (CNY)</option>
+                        <option value="OTHER">其他外幣</option>
+                    </select>
+                </div>
+                <button onclick="addAccount()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition">＋ 新增科目</button>
+            </div>
+
+            <div class="space-y-3">
+                <h3 class="text-sm font-bold text-slate-700">目前科目清單</h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-200 text-slate-500 font-semibold text-xs">
+                                <th class="py-2.5 px-2">科目名稱</th>
+                                <th class="py-2.5 px-2">大類分組</th>
+                                <th class="py-2.5 px-2">幣別</th>
+                                <th class="py-2.5 px-2 text-right">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="accountsTableBody" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 隱私權政策連結（Google OAuth 審查規範） -->
+    <div class="text-center py-5 text-xs text-slate-400">
+        個人淨值記帳系統 · <a href="/privacy.html" class="text-blue-500 hover:underline">隱私權政策 (Privacy Policy)</a>
+    </div>
+</main>
+
+<!-- ☁️ 雲端斷線輕量提示列 -->
+<div id="cloudReconnectToast" class="cloud-toast">
+    <span id="cloudToastMsg">🟠 雲端尚未連線，這筆僅存於本機</span>
+    <button type="button" onclick="hideCloudToast(); authorizeDrive('backup_silent')">立即連線備份</button>
+    <span onclick="hideCloudToast()" style="cursor:pointer; color:#94a3b8; font-size:1rem; padding:0 2px;">✖</span>
+</div>
+
+<!-- 底部導覽列 -->
+<nav class="bottom-nav">
+    <div class="nav-item active" onclick="switchTab('entry')"><span class="nav-icon">📊</span>記帳</div>
+    <div class="nav-item" onclick="switchTab('charts')"><span class="nav-icon">📈</span>圖表</div>
+    <div class="nav-item" onclick="switchTab('settings')"><span class="nav-icon">⚙️</span>設定</div>
+</nav>
+
+<!-- 隱藏的 JSON 匯入檔案選擇器 -->
+<input type="file" id="importFile" accept=".json" style="display:none;" onchange="importFromFile(event)">
+
+<script>
+    // =========================================================================
+    // ⚙️ 1. App 核心設定
+    // =========================================================================
+    const APP_CONFIG = {
+        appName: '滿月記帳表',
+        appShortName: '滿月記帳',
+        iconUrl: new URL('./icon.png', location.href).href,
+        googleClientId: '258915615493-7snedla0gabfjeal2l2ddglf4c5dfblu.apps.googleusercontent.com',
+        driveFolderName: '滿月記帳表備份',
+        backupPrefix: 'MoonFinance_Backup',
+        backupVersion: '2.1',
+        storageKeys: ['moon_finance_data_v2']
+    };
+
+    const ASSET_CATEGORIES = ['台幣現金', '外幣存款', '投資理財', '虛擬貨幣'];
+
+    // =========================================================================
+    // 📲 2. 安裝到手機 (PWA Manifest 動態註冊 + 安裝引導)
+    // =========================================================================
+    let deferredInstallPrompt = null;
+
+    (function registerDynamicManifest() {
+        try {
+            const manifest = {
+                name: APP_CONFIG.appName,
+                short_name: APP_CONFIG.appShortName,
+                start_url: location.href,
+                display: 'standalone',
+                background_color: '#f8fafc',
+                theme_color: '#17253d',
+                icons: [
+							{ src: APP_CONFIG.iconUrl, sizes: '512x512', type: 'image/png', purpose: 'any' },
+							{ src: APP_CONFIG.iconUrl, sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+						]
+            };
+            const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+            const link = document.createElement('link');
+            link.rel = 'manifest';
+            link.href = URL.createObjectURL(blob);
+            document.head.appendChild(link);
+        } catch (e) { console.warn('Manifest 註冊略過', e); }
+    })();
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+    });
+
+    async function handleInstallApp() {
+        if (deferredInstallPrompt) {
+            deferredInstallPrompt.prompt();
+            const choice = await deferredInstallPrompt.userChoice;
+            if (choice && choice.outcome === 'accepted') deferredInstallPrompt = null;
+        } else {
+            document.getElementById('installGuideModal').style.display = 'flex';
+        }
+    }
+
+    function closeInstallGuide() {
+        document.getElementById('installGuideModal').style.display = 'none';
+    }
+
+    // =========================================================================
+    // 👁️ 3. 隱私模式與介面切換
+    // =========================================================================
+    let currentTab = 'entry';
+    let isPrivacyMode = localStorage.getItem('moon_privacy_mode') === 'true';
+
+    function applyPrivacyModeUI() {
+        document.body.classList.toggle('privacy-on', isPrivacyMode);
+        const btn = document.getElementById('privacyToggleBtn');
+        if (btn) {
+            btn.classList.toggle('active', isPrivacyMode);
+            btn.innerText = isPrivacyMode ? '🙈' : '👁️';
+        }
+        updateSummaryTotals();
+    }
+
+    function togglePrivacyMode() {
+        isPrivacyMode = !isPrivacyMode;
+        localStorage.setItem('moon_privacy_mode', String(isPrivacyMode));
+        applyPrivacyModeUI();
+    }
+
+    function formatMoney(num) {
+        if (isPrivacyMode) return '****';
+        return '$' + Math.round(num).toLocaleString();
+    }
+
+    function openSidebar() {
+        document.getElementById('sidebarOverlay').classList.add('active');
+        document.getElementById('sidebarMenu').classList.add('active');
+    }
+    function closeSidebar() {
+        document.getElementById('sidebarOverlay').classList.remove('active');
+        document.getElementById('sidebarMenu').classList.remove('active');
+    }
+    function switchTab(tabName) {
+        currentTab = tabName;
+        window.scrollTo(0, 0);
+        document.querySelectorAll('.page-content').forEach(p => p.classList.remove('active'));
+        document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+        const pageEl = document.getElementById('page-' + tabName);
+        if (pageEl) pageEl.classList.add('active');
+
+        const tabs = ['entry', 'charts', 'settings'];
+        const idx = tabs.indexOf(tabName);
+        if (idx !== -1 && document.querySelectorAll('.nav-item')[idx]) {
+            document.querySelectorAll('.nav-item')[idx].classList.add('active');
+        }
+        if (tabName === 'charts') renderCharts();
+    }
+
+    // =========================================================================
+    // 💾 4. 本機 JSON 匯出／匯入與重置
+    // =========================================================================
+    function buildBackupPayload() {
+        const data = {};
+        APP_CONFIG.storageKeys.forEach(key => {
+            try {
+                const raw = localStorage.getItem(key);
+                data[key] = raw ? JSON.parse(raw) : null;
+            } catch (e) {
+                data[key] = localStorage.getItem(key);
+            }
+        });
+        return {
+            app: APP_CONFIG.backupPrefix,
+            version: APP_CONFIG.backupVersion,
+            exportedAt: new Date().toISOString(),
+            data
+        };
+    }
+
+    function applyBackupPayload(payload) {
+        if (!payload || typeof payload !== 'object') return false;
+
+        if (payload.data && typeof payload.data === 'object') {
+            APP_CONFIG.storageKeys.forEach(key => {
+                if (payload.data[key] !== undefined && payload.data[key] !== null) {
+                    localStorage.setItem(key, JSON.stringify(payload.data[key]));
+                }
+            });
+            onDataRestored();
+            return true;
+        }
+
+        if (payload.accounts && payload.records) {
+            localStorage.setItem('moon_finance_data_v2', JSON.stringify(payload));
+            onDataRestored();
+            return true;
+        }
+
+        return false;
+    }
+
+    function triggerBackup() {
+        try {
+            const payload = buildBackupPayload();
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
+            a.href = url;
+            a.download = `${APP_CONFIG.appName}_備份_${timestamp}.json`;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+            alert('✅ JSON 備份檔已送出下載！');
+        } catch (err) {
+            alert('❌ 匯出備份發生錯誤：' + err.message);
+        }
+    }
+
+    function importFromFile(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const imported = JSON.parse(e.target.result);
+                if (confirm('📥 確定要匯入這份備份檔並覆蓋目前本機資料嗎？')) {
+                    if (applyBackupPayload(imported)) {
+                        autoSyncToCloud();
+                        alert('✅ 資料還原成功！');
+                    } else {
+                        alert('❌ 檔案格式不符，無法還原。');
+                    }
+                }
+            } catch (err) {
+                alert('❌ 讀取失敗：JSON 格式錯誤。\n' + err.message);
+            }
+            event.target.value = '';
+        };
+        reader.readAsText(file, 'UTF-8');
+    }
+
+    function clearAllData() {
+        if (confirm('確定要重置所有本機資料（恢復為預設範本）嗎？這將無法復原！')) {
+            APP_CONFIG.storageKeys.forEach(key => localStorage.removeItem(key));
+            onDataRestored();
+            alert('🗑️ 已重置為預設資料。');
+        }
+    }
+
+    // =========================================================================
+    // ☁️ 5. Google 帳戶登入與雲端硬碟備份／還原引擎
+    // =========================================================================
+    let tokenClient = null;
+    let driveAccessToken = null;
+    let driveTokenExpiry = 0;
+    let pendingDriveAction = null;
+    let isCloudSyncing = false;
+    let needsResyncAfterCurrent = false;
+    let hasPendingLocalChanges = false;
+    let hasShownOfflineToast = false;
+    let cachedTodayDate = null;
+    let cachedTodayFileId = null;
+    let cloudToastTimer = null;
+
+    function isDriveTokenValid() {
+        return Boolean(driveAccessToken) && Date.now() < driveTokenExpiry;
+    }
+
+    function formatShortTime(isoStr) {
+        try {
+            const d = new Date(isoStr);
+            if (isNaN(d.getTime())) return '';
+            return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        } catch (e) { return ''; }
+    }
+
+    function showCloudToast(msg) {
+        const toast = document.getElementById('cloudReconnectToast');
+        const msgEl = document.getElementById('cloudToastMsg');
+        if (!toast || !msgEl) return;
+        msgEl.innerText = msg;
+        toast.style.display = 'flex';
+        if (cloudToastTimer) clearTimeout(cloudToastTimer);
+        cloudToastTimer = setTimeout(() => { toast.style.display = 'none'; }, 7000);
+    }
+
+    function hideCloudToast() {
+        const toast = document.getElementById('cloudReconnectToast');
+        if (toast) toast.style.display = 'none';
+        if (cloudToastTimer) { clearTimeout(cloudToastTimer); cloudToastTimer = null; }
+    }
+
+    function handleCloudStatusClick() {
+        const savedEmail = localStorage.getItem('myLoginEmail');
+        if (!savedEmail || savedEmail === 'local_user') {
+            openSidebar();
+        } else if (!isDriveTokenValid()) {
+            authorizeDrive(hasPendingLocalChanges ? 'backup_silent' : 'sync_if_needed');
+        } else {
+            manualBackup();
+        }
+    }
+
+    function updateCloudStatusUI() {
+        const savedEmail = localStorage.getItem('myLoginEmail');
+        const isLoggedInBefore = Boolean(savedEmail && savedEmail !== 'local_user');
+        const tokenValid = isDriveTokenValid();
+        const lastSync = localStorage.getItem('myLastCloudSyncTime');
+        const lastSyncStr = lastSync ? formatShortTime(lastSync) : '';
+
+        const headerPill = document.getElementById('headerCloudStatus');
+        if (headerPill) {
+            if (isCloudSyncing) {
+                headerPill.className = 'cloud-status-pill syncing';
+                headerPill.innerText = '⏳ 同步中';
+            } else if (tokenValid) {
+                headerPill.className = 'cloud-status-pill online';
+                headerPill.innerText = '🟢 已連線';
+            } else if (isLoggedInBefore) {
+                headerPill.className = 'cloud-status-pill offline';
+                headerPill.innerText = '🟠 待重連';
+            } else {
+                headerPill.className = 'cloud-status-pill local';
+                headerPill.innerText = '☁️ 本機';
+            }
+        }
+
+        const sidebarBadge = document.getElementById('sidebarCloudStatus');
+        const reconnectBtn = document.getElementById('btnReconnectDrive');
+        if (sidebarBadge && reconnectBtn) {
+            if (tokenValid) {
+                sidebarBadge.className = 'sidebar-cloud-badge online';
+                sidebarBadge.innerText = lastSyncStr ? `🟢 雲端同步中（上次 ${lastSyncStr}）` : '🟢 雲端即時同步中';
+                reconnectBtn.style.display = 'none';
+            } else {
+                sidebarBadge.className = 'sidebar-cloud-badge offline';
+                sidebarBadge.innerText = '🟠 雲端已斷線（重整或逾時）';
+                reconnectBtn.style.display = 'block';
+            }
+        }
+    }
+
+    function handleTokenExpired() {
+        driveAccessToken = null;
+        driveTokenExpiry = 0;
+        cachedTodayFileId = null;
+        updateCloudStatusUI();
+    }
+
+    window.addEventListener('load', () => {
+        checkLoginStatus();
+        if (typeof google === 'undefined') return;
+
+        tokenClient = google.accounts.oauth2.initTokenClient({
+            client_id: APP_CONFIG.googleClientId,
+            scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile',
+            callback: async (tokenResponse) => {
+                if (tokenResponse && tokenResponse.access_token) {
+                    driveAccessToken = tokenResponse.access_token;
+                    const expiresIn = parseInt(tokenResponse.expires_in, 10) || 3600;
+                    driveTokenExpiry = Date.now() + Math.max(60, expiresIn - 60) * 1000;
+                    hasShownOfflineToast = false;
+                    hideCloudToast();
+
+                    await fetchUserInfo(driveAccessToken);
+                    updateCloudStatusUI();
+
+                    const action = pendingDriveAction;
+                    pendingDriveAction = null;
+
+                    if (action === 'backup') {
+                        await manualBackup();
+                    } else if (action === 'backup_silent') {
+                        await autoSyncToCloud();
+                        showCloudToast('✅ 雲端重連成功，最新資料已同步！');
+                    } else if (action === 'restore') {
+                        await syncFromCloud(false);
+                    } else if (action === 'sync_if_needed') {
+                        if (hasPendingLocalChanges) {
+                            await autoSyncToCloud();
+                            alert('✅ 雲端重新連線成功！已自動將本機最新異動備份至雲端。');
+                        } else {
+                            alert('✅ 雲端重新連線成功！後續異動將自動即時備份。');
+                        }
+                    } else {
+                        alert('✅ 雲端連線成功！\n\n目前將維持「本機資料」，後續異動會自動備份至專屬資料夾。\n若需載入其他裝置的資料，請手動點擊「📥 還原下載」。');
+                    }
+                }
+            }
+        });
+
+        setInterval(() => {
+            if (driveAccessToken && !isDriveTokenValid()) handleTokenExpired();
+        }, 60000);
+    });
+
+    async function fetchUserInfo(token) {
+        try {
+            const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (res.status === 401) { handleTokenExpired(); return; }
+            const info = await res.json();
+            localStorage.setItem('myLoginEmail', info.email);
+            localStorage.setItem('myLoginName', info.name);
+            localStorage.setItem('myLoginPic', info.picture);
+            checkLoginStatus();
+        } catch (e) { console.error('無法取得使用者資訊', e); }
+    }
+
+    function checkLoginStatus() {
+        const savedEmail = localStorage.getItem('myLoginEmail');
+        const btnSingleLogin = document.getElementById('btnSingleLogin');
+        const infoDisplay = document.getElementById('userInfoDisplay');
+        if (!btnSingleLogin || !infoDisplay) return;
+
+        if (savedEmail && savedEmail !== 'local_user') {
+            btnSingleLogin.style.display = 'none';
+            infoDisplay.style.display = 'flex';
+            document.getElementById('userName').innerText = localStorage.getItem('myLoginName') || '';
+            document.getElementById('userEmail').innerText = savedEmail;
+            document.getElementById('userAvatar').src = localStorage.getItem('myLoginPic') || '';
+        } else {
+            btnSingleLogin.style.display = 'block';
+            infoDisplay.style.display = 'none';
+        }
+        updateCloudStatusUI();
+    }
+
+    function handleGoogleLogout() {
+        if (confirm('確定要登出嗎？')) {
+            if (typeof google !== 'undefined') google.accounts.id.disableAutoSelect();
+            ['myLoginEmail', 'myLoginName', 'myLoginPic', 'myDriveFolderId', 'myLastCloudSyncTime'].forEach(k => localStorage.removeItem(k));
+            driveAccessToken = null;
+            driveTokenExpiry = 0;
+            cachedTodayFileId = null;
+            location.reload();
+        }
+    }
+
+    function authorizeDrive(afterAction = null) {
+        if (!tokenClient) {
+            alert('⚠️ Google 登入元件尚未載入完成，請確認網路連線後再試。');
+            return;
+        }
+        pendingDriveAction = afterAction;
+        const savedEmail = localStorage.getItem('myLoginEmail');
+        const reqOpts = (savedEmail && savedEmail !== 'local_user') ? { hint: savedEmail } : {};
+        tokenClient.requestAccessToken(reqOpts);
+    }
+
+    async function getOrCreateFolder() {
+        let folderId = localStorage.getItem('myDriveFolderId');
+        if (folderId) {
+            const checkRes = await fetch(`https://www.googleapis.com/drive/v3/files/${folderId}?fields=id,trashed`, {
+                headers: { Authorization: `Bearer ${driveAccessToken}` }
+            });
+            if (checkRes.status === 401) throw new Error('UNAUTHORIZED');
+            if (checkRes.ok) {
+                const checkData = await checkRes.json();
+                if (checkData && checkData.id && !checkData.trashed) return folderId;
+            }
+            localStorage.removeItem('myDriveFolderId');
+        }
+
+        const q = `mimeType='application/vnd.google-apps.folder' and name='${APP_CONFIG.driveFolderName}' and trashed=false`;
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime desc&pageSize=1`, {
+            headers: { Authorization: `Bearer ${driveAccessToken}` }
+        });
+        if (res.status === 401) throw new Error('UNAUTHORIZED');
+        const data = await res.json();
+        if (data.files && data.files.length > 0) {
+            folderId = data.files[0].id;
+            localStorage.setItem('myDriveFolderId', folderId);
+            return folderId;
+        }
+
+        const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${driveAccessToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: APP_CONFIG.driveFolderName, mimeType: 'application/vnd.google-apps.folder' })
+        });
+        if (createRes.status === 401) throw new Error('UNAUTHORIZED');
+        const createData = await createRes.json();
+        folderId = createData.id;
+        localStorage.setItem('myDriveFolderId', folderId);
+        return folderId;
+    }
+
+    async function findTodaysBackupFile(folderId, fileName, todayStr) {
+        if (cachedTodayDate === todayStr && cachedTodayFileId) return cachedTodayFileId;
+        const q = `'${folderId}' in parents and name='${fileName}' and trashed=false`;
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime desc&pageSize=1`, {
+            headers: { Authorization: `Bearer ${driveAccessToken}` }
+        });
+        if (res.status === 401) throw new Error('UNAUTHORIZED');
+        const data = await res.json();
+        if (data.files && data.files.length > 0) {
+            cachedTodayDate = todayStr;
+            cachedTodayFileId = data.files[0].id;
+            return cachedTodayFileId;
+        }
+        return null;
+    }
+
+    async function findLatestBackupFile(folderId) {
+        const q = `'${folderId}' in parents and name contains '${APP_CONFIG.backupPrefix}' and trashed=false`;
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime desc&pageSize=1`, {
+            headers: { Authorization: `Bearer ${driveAccessToken}` }
+        });
+        if (res.status === 401) throw new Error('UNAUTHORIZED');
+        const data = await res.json();
+        return (data.files && data.files.length > 0) ? data.files[0].id : null;
+    }
+
+    async function autoSyncToCloud() {
+        const savedEmail = localStorage.getItem('myLoginEmail');
+        const isLoggedInBefore = Boolean(savedEmail && savedEmail !== 'local_user');
+
+        if (!isDriveTokenValid()) {
+            hasPendingLocalChanges = true;
+            if (driveAccessToken) handleTokenExpired();
+            else updateCloudStatusUI();
+            if (isLoggedInBefore && !hasShownOfflineToast) {
+                hasShownOfflineToast = true;
+                showCloudToast('🟠 雲端尚未連線，這筆僅存於本機');
+            }
+            return false;
+        }
+
+        if (isCloudSyncing) {
+            needsResyncAfterCurrent = true;
+            return true;
+        }
+
+        isCloudSyncing = true;
+        needsResyncAfterCurrent = false;
+        updateCloudStatusUI();
+
+        const fileContent = JSON.stringify(buildBackupPayload());
+        let syncOk = false;
+
+        try {
+            const folderId = await getOrCreateFolder();
+            const now = new Date();
+            const todayStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+            const fileName = `${APP_CONFIG.backupPrefix}_${todayStr}.json`;
+
+            const fileId = await findTodaysBackupFile(folderId, fileName, todayStr);
+            if (fileId) {
+                const patchRes = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
+                    method: 'PATCH',
+                    headers: { Authorization: `Bearer ${driveAccessToken}`, 'Content-Type': 'application/json' },
+                    body: fileContent
+                });
+                if (patchRes.status === 401) throw new Error('UNAUTHORIZED');
+                if (patchRes.status === 404) {
+                    cachedTodayFileId = null;
+                    needsResyncAfterCurrent = true;
+                } else if (patchRes.ok) {
+                    syncOk = true;
+                }
+            } else {
+                const metadata = { name: fileName, mimeType: 'application/json', parents: [folderId] };
+                const form = new FormData();
+                form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+                form.append('file', new Blob([fileContent], { type: 'application/json' }));
+                const postRes = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${driveAccessToken}` },
+                    body: form
+                });
+                if (postRes.status === 401) throw new Error('UNAUTHORIZED');
+                if (postRes.ok) {
+                    const created = await postRes.json();
+                    if (created && created.id) {
+                        cachedTodayDate = todayStr;
+                        cachedTodayFileId = created.id;
+                    }
+                    syncOk = true;
+                }
+            }
+
+            if (syncOk) {
+                hasPendingLocalChanges = false;
+                localStorage.setItem('myLastCloudSyncTime', new Date().toISOString());
+            }
+        } catch (e) {
+            console.error('雲端上傳錯誤', e);
+            if (e && e.message === 'UNAUTHORIZED') {
+                hasPendingLocalChanges = true;
+                handleTokenExpired();
+                showCloudToast('🟠 雲端授權已過期，請點此重新連線');
+            }
+        } finally {
+            isCloudSyncing = false;
+            updateCloudStatusUI();
+            if (needsResyncAfterCurrent && isDriveTokenValid()) {
+                needsResyncAfterCurrent = false;
+                await autoSyncToCloud();
+            }
+        }
+        return syncOk;
+    }
+
+    async function syncFromCloud(isSilent = false) {
+        if (!isDriveTokenValid()) {
+            if (!isSilent) authorizeDrive('restore');
+            return;
+        }
+        if (!isSilent && !confirm('⚠️ 警告：從雲端還原將會覆蓋目前本機的所有資料，確定要繼續嗎？')) return;
+
+        const overlay = document.getElementById('loadingOverlay');
+        if (!isSilent && overlay) overlay.style.display = 'flex';
+
+        try {
+            const folderId = await getOrCreateFolder();
+            const latestFileId = await findLatestBackupFile(folderId);
+            if (!latestFileId) {
+                if (!isSilent) alert('☁️ 雲端資料夾目前尚無備份檔案！');
+                return;
+            }
+            const res = await fetch(`https://www.googleapis.com/drive/v3/files/${latestFileId}?alt=media`, {
+                headers: { Authorization: `Bearer ${driveAccessToken}` }
+            });
+            if (res.status === 401) throw new Error('UNAUTHORIZED');
+            const imported = await res.json();
+
+            if (applyBackupPayload(imported)) {
+                hasPendingLocalChanges = false;
+                localStorage.setItem('myLastCloudSyncTime', new Date().toISOString());
+                updateCloudStatusUI();
+                if (!isSilent) alert('📥 雲端資料同步完成！');
+            } else {
+                if (!isSilent) alert('❌ 雲端檔案格式無法辨識。');
+            }
+        } catch (e) {
+            if (e && e.message === 'UNAUTHORIZED') {
+                handleTokenExpired();
+                if (!isSilent) authorizeDrive('restore');
+            } else {
+                if (!isSilent) alert('連線失敗或資料格式錯誤，請檢查網路。');
+            }
+        } finally {
+            if (!isSilent && overlay) overlay.style.display = 'none';
+        }
+    }
+
+    async function manualBackup() {
+        if (!isDriveTokenValid()) {
+            authorizeDrive('backup');
+            return;
+        }
+        const ok = await autoSyncToCloud();
+        if (ok) alert(`✅ 已將最新資料完整備份至「${APP_CONFIG.driveFolderName}」資料夾！`);
+    }
+
+    // =========================================================================
+    // 🌕 6. 滿月記帳表核心業務邏輯（含大類分組、目標進度、帶入上月、防漏存）
+    // =========================================================================
+    function inferCategory(acc) {
+        if (acc.category) return acc.category;
+        if (acc.type === 'liability') return '負債與開銷';
+        const n = acc.name || '';
+        if (n.includes('虛擬貨幣') || n.includes('幣安') || n.includes('派網')) return '虛擬貨幣';
+        if (n.includes('投資') || n.includes('股票') || n.includes('基金') || n.includes('美股') || n.includes('AI')) return '投資理財';
+        if (n.includes('外幣') || (acc.currency && acc.currency !== 'TWD')) return '外幣存款';
+        return '台幣現金';
+    }
+
+    function ensureDataSchema(data) {
+        if (!data.netWorthGoal) data.netWorthGoal = 2000000;
+        if (Array.isArray(data.accounts)) {
+            data.accounts.forEach(acc => {
+                acc.category = inferCategory(acc);
+            });
+        }
+        return data;
+    }
+
+    function createDefaultData() {
+        const base = {
+            netWorthGoal: 2000000,
+            accounts: [
+                { id: "a1", name: "台幣(聯邦)", type: "asset", currency: "TWD", category: "台幣現金" },
+                { id: "a2", name: "台幣(永豐)", type: "asset", currency: "TWD", category: "台幣現金" },
+                { id: "a3", name: "台幣(國泰)", type: "asset", currency: "TWD", category: "台幣現金" },
+                { id: "a4", name: "台幣(玉山)", type: "asset", currency: "TWD", category: "台幣現金" },
+                { id: "a5", name: "台幣(Richart)", type: "asset", currency: "TWD", category: "台幣現金" },
+                { id: "a6", name: "台幣(將來)", type: "asset", currency: "TWD", category: "台幣現金" },
+                { id: "a7", name: "台幣(中信)", type: "asset", currency: "TWD", category: "台幣現金" },
+                { id: "a8", name: "台幣(富邦)", type: "asset", currency: "TWD", category: "台幣現金" },
+                { id: "a17", name: "台幣(LINE bank)", type: "asset", currency: "TWD", category: "台幣現金" },
+                { id: "a9", name: "外幣(中信)", type: "asset", currency: "USD", category: "外幣存款" },
+                { id: "a10", name: "外幣(聯邦)", type: "asset", currency: "USD", category: "外幣存款" },
+                { id: "a11", name: "外幣(Richart)", type: "asset", currency: "USD", category: "外幣存款" },
+                { id: "a13", name: "外幣(dawho)", type: "asset", currency: "USD", category: "外幣存款" },
+                { id: "a12", name: "投資(dawho)", type: "asset", currency: "TWD", category: "投資理財" },
+                { id: "a14", name: "股票", type: "asset", currency: "TWD", category: "投資理財" },
+                { id: "a15", name: "基富通基金", type: "asset", currency: "TWD", category: "投資理財" },
+                { id: "a16", name: "美股", type: "asset", currency: "USD", category: "投資理財" },
+                { id: "a20", name: "AI fian", type: "asset", currency: "TWD", category: "投資理財" },
+                { id: "a18", name: "虛擬貨幣(派網)", type: "asset", currency: "USD", category: "虛擬貨幣" },
+                { id: "a19", name: "幣安", type: "asset", currency: "USD", category: "虛擬貨幣" },
+                { id: "l1", name: "信貸", type: "liability", currency: "TWD", category: "負債與開銷" },
+                { id: "l2", name: "當月開銷", type: "liability", currency: "TWD", category: "負債與開銷" }
+            ],
+            months: [
+                "2026/01", "2026/02", "2026/03", "2026/04", "2026/05",
+                "2026/06", "2026/07", "2026/08", "2026/09", "2026/10",
+                "2026/11", "2026/12"
+            ],
+            rates: {
+                "2026/01": { USD: 31.50, JPY: 0.215, EUR: 34.20 },
+                "2026/02": { USD: 31.60, JPY: 0.213, EUR: 34.10 },
+                "2026/03": { USD: 31.90, JPY: 0.211, EUR: 34.40 },
+                "2026/04": { USD: 32.30, JPY: 0.208, EUR: 34.80 },
+                "2026/05": { USD: 32.10, JPY: 0.205, EUR: 34.90 },
+                "2026/06": { USD: 32.40, JPY: 0.202, EUR: 34.70 },
+                "2026/07": { USD: 32.80, JPY: 0.214, EUR: 35.50 },
+                "2026/08": { USD: 31.90, JPY: 0.220, EUR: 35.30 },
+                "2026/09": { USD: 31.80, JPY: 0.221, EUR: 35.10 }
+            },
+            records: {}
+        };
+
+        const legacyNumbers = {
+            "2026/01": { a1:0, a2:10331, a3:3849, a4:10480, a5:6003, a6:62183, a7:0, a8:480, a9:1000, a10:0, a11:0, a12:83263, a13:423444, a14:597580, a15:574890, a16:21775, a17:644, a18:9791, a19:10145, a20:4706, l1:671414, l2:133579 },
+            "2026/02": { a1:5, a2:24946, a3:1050, a4:364, a5:6006, a6:70692, a7:0, a8:42451, a9:967, a10:0, a11:0, a12:85935, a13:283694, a14:635170, a15:601569, a16:64260, a17:9644, a18:8095, a19:10187, a20:4759, l1:671414, l2:35822 },
+            "2026/03": { a1:508, a2:63708, a3:3656, a4:364, a5:6010, a6:78081, a7:1181, a8:17153, a9:967, a10:0, a11:0, a12:86920, a13:183938, a14:750443, a15:570756, a16:104080, a17:274, a18:8520, a19:10390, a20:4341, l1:659408, l2:30252 },
+            "2026/04": { a1:1509, a2:175781, a3:3418, a4:178, a5:6014, a6:80900, a7:1383, a8:168858, a9:957, a10:0, a11:0, a12:96493, a13:72749, a14:636420, a15:654934, a16:0, a17:991, a18:8620, a19:10323, a20:4378, l1:653674, l2:103494 },
+            "2026/05": { a1:512, a2:48788, a3:3143, a4:26527, a5:6018, a6:80958, a7:40916, a8:2643, a9:960, a10:0, a11:0, a12:106448, a13:72411, a14:626820, a15:723113, a16:0, a17:1822, a18:8329, a19:10304, a20:4416, l1:653674, l2:44330 },
+            "2026/06": { a1:1017, a2:164552, a3:5508, a4:18818, a5:6022, a6:101681, a7:37937, a8:55344, a9:978, a10:0, a11:0, a12:131461, a13:73545, a14:450700, a15:742823, a16:0, a17:2687, a18:7545, a19:10520, a20:4465, l1:640369, l2:39408 },
+            "2026/07": { a1:997, a2:11658, a3:3143, a4:14575, a5:6026, a6:39464, a7:0, a8:56539, a9:981, a10:0, a11:0, a12:153778, a13:32829, a14:583680, a15:687839, a16:0, a17:2545, a18:8291, a19:10832, a20:4512, l1:633537, l2:46727 },
+            "2026/08": { a1:776, a2:56995, a3:0, a4:8835, a5:4242, a6:79175, a7:0, a8:57734, a9:965, a10:0, a11:0, a12:179386, a13:32189, a14:608250, a15:708452, a16:0, a17:2545, a18:9314, a19:9959, a20:4570, l1:626802, l2:50429 },
+            "2026/09": { a1:1079, a2:115235, a3:0, a4:2800, a5:4245, a6:95902, a7:0, a8:58897, a9:965, a10:0, a11:0, a12:206399, a13:32380, a14:480310, a15:720439, a16:0, a17:2895, a18:9738, a19:10240, a20:4618, l1:620010, l2:38346 }
+        };
+
+        Object.keys(legacyNumbers).forEach(m => {
+            base.records[m] = {};
+            Object.keys(legacyNumbers[m]).forEach(k => {
+                base.records[m][k] = { val: legacyNumbers[m][k], mode: "TWD" };
+            });
+        });
+
+        return base;
+    }
+
+    function loadAppData() {
+        try {
+            const raw = localStorage.getItem("moon_finance_data_v2");
+            return ensureDataSchema(raw ? JSON.parse(raw) : createDefaultData());
+        } catch (e) {
+            return createDefaultData();
+        }
+    }
+
+    function detectDefaultMonth(data) {
+        const now = new Date();
+        const ym = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
+        if (data.months.includes(ym)) return ym;
+        const populated = data.months.filter(m => data.records[m] && Object.keys(data.records[m]).length > 0);
+        if (populated.length > 0) return populated[populated.length - 1];
+        return data.months[data.months.length - 1] || ym;
+    }
+
+    let appData = loadAppData();
+    let currentSelectedMonth = detectDefaultMonth(appData);
+    let charts = {};
+
+    function setUnsyncedIndicator(isUnsynced) {
+        const btn = document.getElementById('saveMonthBtn');
+        if (!btn) return;
+        if (isUnsynced) {
+            btn.className = "w-full sm:w-auto bg-amber-500 hover:bg-amber-600 text-white px-5 py-2 rounded-lg text-sm font-semibold shadow-sm transition";
+            btn.innerText = "💾 儲存並同步雲端 ●";
+        } else {
+            btn.className = "w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-sm font-semibold shadow-sm transition";
+            btn.innerText = "儲存本月金額";
+        }
+    }
+
+    function saveData(shouldSync = true) {
+        localStorage.setItem("moon_finance_data_v2", JSON.stringify(appData));
+        if (shouldSync) {
+            setUnsyncedIndicator(false);
+            autoSyncToCloud();
+        }
+    }
+
+    function onDataRestored() {
+        appData = loadAppData();
+        if (!appData.months.includes(currentSelectedMonth)) {
+            currentSelectedMonth = detectDefaultMonth(appData);
+        }
+        initMonthSelector();
+        renderEntryForm();
+        renderAccountsTable();
+        if (currentTab === 'charts') renderCharts();
+    }
+
+    function calculateAccountTWD(monthStr, accId) {
+        const rec = appData.records[monthStr]?.[accId];
+        if (!rec || rec.val === undefined || rec.val === "") return 0;
+        const acc = appData.accounts.find(a => a.id === accId);
+        const numVal = Number(rec.val) || 0;
+
+        if (!acc || acc.currency === 'TWD' || rec.mode === 'TWD') return numVal;
+
+        const rates = appData.rates[monthStr] || {};
+        const fxRate = rates[acc.currency] || 32.0;
+        return Math.round(numVal * fxRate);
+    }
+
+    function calculateMonthTotals(monthStr) {
+        let totalAssets = 0;
+        let totalLiabilities = 0;
+
+        appData.accounts.forEach(acc => {
+            const twd = calculateAccountTWD(monthStr, acc.id);
+            if (acc.type === 'asset') totalAssets += twd;
+            else totalLiabilities += twd;
+        });
+
+        return { totalAssets, totalLiabilities, netWorth: totalAssets - totalLiabilities };
+    }
+
+    function calculateGrowthRate(month) {
+        const idx = appData.months.indexOf(month);
+        if (idx <= 0) return 0;
+        const prevMonth = appData.months[idx - 1];
+        const prevNet = calculateMonthTotals(prevMonth).netWorth;
+        const currNet = calculateMonthTotals(month).netWorth;
+        if (prevNet === 0) return 0;
+        return ((currNet - prevNet) / Math.abs(prevNet)) * 100;
+    }
+
+    function initMonthSelector() {
+        const select = document.getElementById("monthSelect");
+        select.innerHTML = "";
+        appData.months.forEach(m => {
+            const opt = document.createElement("option");
+            opt.value = m;
+            opt.textContent = m;
+            if (m === currentSelectedMonth) opt.selected = true;
+            select.appendChild(opt);
+        });
+    }
+
+    function onMonthChange() {
+        currentSelectedMonth = document.getElementById("monthSelect").value;
+        setUnsyncedIndicator(false);
+        renderEntryForm();
+    }
+
+    function buildAccountCardHTML(acc, rec, rate, twdEquiv) {
+        const isFX = acc.currency !== 'TWD';
+        const hasEntered = rec.val !== undefined && rec.val !== "";
+        const inputStyleClasses = hasEntered
+            ? "bg-emerald-50 border-emerald-300 focus:ring-emerald-500 text-slate-800"
+            : "bg-amber-50 border-amber-400 focus:ring-amber-500 text-amber-900 placeholder-amber-400/70";
+
+        return `
+            <div class="py-2.5 px-3 bg-slate-50/70 rounded-xl border border-slate-100 space-y-2">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-2">
+                        <span class="font-medium text-slate-800 text-sm">${acc.name}</span>
+                        ${isFX ? `<span class="text-[10px] bg-amber-100 text-amber-800 font-semibold px-2 py-0.5 rounded-full">外幣 (${acc.currency})</span>` : ''}
+                    </div>
+                    ${isFX ? `
+                        <div class="flex items-center space-x-1 text-xs">
+                            <span class="text-slate-400">匯率:</span>
+                            <span class="font-mono text-slate-700 font-semibold">${rate}</span>
+                            <button type="button" onclick="promptEditRate('${currentSelectedMonth}', '${acc.currency}')" class="text-blue-500 hover:text-blue-700 text-[11px] underline">改</button>
+                        </div>
+                    ` : ''}
+                </div>
+
+                <div class="flex items-center justify-between gap-2">
+                    ${isFX ? `
+                        <div class="flex rounded-lg bg-slate-200 p-0.5 text-xs">
+                            <button type="button" onclick="setEntryMode('${acc.id}', 'FX')" class="px-2 py-1 rounded-md ${rec.mode === 'FX' ? 'bg-white shadow text-blue-600 font-bold' : 'text-slate-600'}">${acc.currency}</button>
+                            <button type="button" onclick="setEntryMode('${acc.id}', 'TWD')" class="px-2 py-1 rounded-md ${rec.mode === 'TWD' ? 'bg-white shadow text-blue-600 font-bold' : 'text-slate-600'}">台幣</button>
+                        </div>
+                    ` : `<span class="text-xs text-slate-400 font-medium">台幣 TWD</span>`}
+
+                    <div class="relative flex-1 max-w-[190px]">
+                        <span class="absolute left-2.5 top-2 text-xs ${hasEntered ? 'text-slate-500' : 'text-amber-500'}">${rec.mode === 'FX' && isFX ? acc.currency : '$'}</span>
+                        <input type="number" step="any" data-id="${acc.id}" value="${rec.val}" placeholder="待填寫..." oninput="onLiveInputChange()"
+                            class="privacy-blur w-full text-right border focus:ring-2 rounded-lg pl-8 pr-3 py-1.5 text-sm font-mono transition-colors duration-200 ${inputStyleClasses}">
+                    </div>
+                </div>
+
+                ${isFX && rec.mode === 'FX' ? `
+                    <div class="text-right text-xs text-slate-500 font-mono">
+                        折合台幣: <span class="privacy-blur font-semibold text-slate-700">$${twdEquiv.toLocaleString()}</span>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    }
+
+    function renderEntryForm() {
+        const record = appData.records[currentSelectedMonth] || {};
+        const assetsContainer = document.getElementById("assets-inputs");
+        const liabContainer = document.getElementById("liabilities-inputs");
+        assetsContainer.innerHTML = "";
+        liabContainer.innerHTML = "";
+
+        const rates = appData.rates[currentSelectedMonth] || {};
+
+        // 資產依大類分組顯示
+        const assetAccounts = appData.accounts.filter(a => a.type === 'asset');
+        const usedCategories = [...new Set([...ASSET_CATEGORIES, ...assetAccounts.map(a => a.category || '台幣現金')])];
+
+        usedCategories.forEach(cat => {
+            const list = assetAccounts.filter(a => (a.category || '台幣現金') === cat);
+            if (list.length === 0) return;
+
+            let catSum = 0;
+            const cardsHTML = list.map(acc => {
+                const rec = record[acc.id] || { val: "", mode: (acc.currency === 'TWD' ? 'TWD' : 'FX') };
+                const rate = rates[acc.currency] || 32.0;
+                const twdEquiv = calculateAccountTWD(currentSelectedMonth, acc.id);
+                catSum += twdEquiv;
+                return buildAccountCardHTML(acc, rec, rate, twdEquiv);
+            }).join('');
+
+            const groupEl = document.createElement("details");
+            groupEl.open = true;
+            groupEl.className = "border border-slate-200 rounded-xl overflow-hidden bg-white";
+            groupEl.innerHTML = `
+                <summary class="flex justify-between items-center px-3.5 py-2.5 bg-slate-50 cursor-pointer select-none font-bold text-sm text-slate-700">
+                    <span>📂 ${cat} (${list.length})</span>
+                    <span class="text-emerald-600 font-mono text-xs">${formatMoney(catSum)}</span>
+                </summary>
+                <div class="p-2.5 space-y-2">${cardsHTML}</div>
+            `;
+            assetsContainer.appendChild(groupEl);
+        });
+
+        // 負債與開銷
+        appData.accounts.filter(a => a.type === 'liability').forEach(acc => {
+            const rec = record[acc.id] || { val: "", mode: (acc.currency === 'TWD' ? 'TWD' : 'FX') };
+            const rate = rates[acc.currency] || 32.0;
+            const twdEquiv = calculateAccountTWD(currentSelectedMonth, acc.id);
+            const wrapper = document.createElement("div");
+            wrapper.innerHTML = buildAccountCardHTML(acc, rec, rate, twdEquiv);
+            liabContainer.appendChild(wrapper.firstElementChild);
+        });
+
+        updateSummaryTotals();
+    }
+
+    function setEntryMode(accId, mode) {
+        if (!appData.records[currentSelectedMonth]) appData.records[currentSelectedMonth] = {};
+        if (!appData.records[currentSelectedMonth][accId]) {
+            appData.records[currentSelectedMonth][accId] = { val: 0, mode: mode };
+        } else {
+            appData.records[currentSelectedMonth][accId].mode = mode;
+        }
+        saveData(true);
+        renderEntryForm();
+    }
+
+    function promptEditRate(monthStr, curr) {
+        const curRate = appData.rates[monthStr]?.[curr] || 32.0;
+        const newRate = prompt(`請輸入 ${monthStr} 當月底 ${curr} 兌台幣匯率：`, curRate);
+        if (newRate && !isNaN(Number(newRate))) {
+            if (!appData.rates[monthStr]) appData.rates[monthStr] = {};
+            appData.rates[monthStr][curr] = Number(newRate);
+            saveData(true);
+            renderEntryForm();
+        }
+    }
+
+    function promptEditGoal() {
+        const currentGoal = appData.netWorthGoal || 2000000;
+        const val = prompt("請輸入你的個人淨值目標金額 (台幣)：", currentGoal);
+        if (val && !isNaN(Number(val)) && Number(val) > 0) {
+            appData.netWorthGoal = Number(val);
+            saveData(true);
+            updateSummaryTotals();
+        }
+    }
+
+    function updateSummaryTotals() {
+        const totals = calculateMonthTotals(currentSelectedMonth);
+        document.getElementById("stat-month").textContent = currentSelectedMonth;
+        document.getElementById("stat-assets").textContent = formatMoney(totals.totalAssets);
+        document.getElementById("stat-liabilities").textContent = formatMoney(totals.totalLiabilities);
+        document.getElementById("stat-networth").textContent = formatMoney(totals.netWorth);
+
+        document.getElementById("subtotal-assets").textContent = formatMoney(totals.totalAssets);
+        document.getElementById("subtotal-liabilities").textContent = formatMoney(totals.totalLiabilities);
+
+        const growth = calculateGrowthRate(currentSelectedMonth);
+        const growthEl = document.getElementById("stat-growth");
+        growthEl.textContent = (growth >= 0 ? "+" : "") + growth.toFixed(1) + "%";
+        growthEl.className = `text-xs font-semibold px-2 py-0.5 rounded ${growth >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`;
+
+        // 更新淨值目標進度條
+        const goal = appData.netWorthGoal || 2000000;
+        const pct = Math.max(0, Math.min(100, (totals.netWorth / goal) * 100));
+        const remain = Math.max(0, goal - totals.netWorth);
+
+        document.getElementById("goal-percent-badge").textContent = pct.toFixed(1) + "%";
+        document.getElementById("goal-progress-bar").style.width = pct + "%";
+        document.getElementById("goal-target-text").textContent = "目標：" + formatMoney(goal);
+        document.getElementById("goal-status-text").textContent = remain === 0
+            ? "🎉 已達成目標！"
+            : `距離目標還差 ${formatMoney(remain)}`;
+    }
+
+    function onLiveInputChange() {
+        const inputs = document.querySelectorAll("#page-entry input[data-id]");
+        if (!appData.records[currentSelectedMonth]) appData.records[currentSelectedMonth] = {};
+
+        inputs.forEach(input => {
+            const accId = input.getAttribute("data-id");
+            const val = input.value === "" ? "" : Number(input.value);
+            const prevMode = appData.records[currentSelectedMonth][accId]?.mode || "TWD";
+            appData.records[currentSelectedMonth][accId] = { val: val, mode: prevMode };
+
+            if (val !== "") {
+                input.classList.remove('bg-amber-50', 'border-amber-400', 'focus:ring-amber-500', 'text-amber-900', 'placeholder-amber-400/70');
+                input.classList.add('bg-emerald-50', 'border-emerald-300', 'focus:ring-emerald-500', 'text-slate-800');
+                input.previousElementSibling.classList.replace('text-amber-500', 'text-slate-500');
+            } else {
+                input.classList.remove('bg-emerald-50', 'border-emerald-300', 'focus:ring-emerald-500', 'text-slate-800');
+                input.classList.add('bg-amber-50', 'border-amber-400', 'focus:ring-amber-500', 'text-amber-900', 'placeholder-amber-400/70');
+                input.previousElementSibling.classList.replace('text-slate-500', 'text-amber-500');
+            }
+        });
+
+        // 即時暫存至本機，防止誤關網頁遺失資料，並提醒同步雲端
+        saveData(false);
+        setUnsyncedIndicator(true);
+        updateSummaryTotals();
+    }
+
+    function saveCurrentMonthValues() {
+        onLiveInputChange();
+        saveData(true);
+        renderEntryForm();
+        alert("✅ 本月金額已儲存並同步！");
+    }
+
+    function copyFromPrevMonth() {
+        const idx = appData.months.indexOf(currentSelectedMonth);
+        if (idx <= 0) return alert("找不到上一個月份的資料可以帶入！");
+        const prevMonth = appData.months[idx - 1];
+        const prevRec = appData.records[prevMonth];
+        if (!prevRec || Object.keys(prevRec).length === 0) {
+            return alert(`上個月 (${prevMonth}) 尚無紀錄可帶入。`);
+        }
+        if (!confirm(`確定要將 ${prevMonth} 的餘額帶入 ${currentSelectedMonth} 嗎？（將覆蓋本月目前填寫的數值）`)) return;
+
+        appData.records[currentSelectedMonth] = JSON.parse(JSON.stringify(prevRec));
+        saveData(true);
+        renderEntryForm();
+        alert(`✅ 已帶入 ${prevMonth} 的餘額！`);
+    }
+
+    function addNewMonthPrompt() {
+        const newMonth = prompt("請輸入新增月份 (格式例如 2027/01)：");
+        if (newMonth && !appData.months.includes(newMonth)) {
+            appData.months.push(newMonth);
+            appData.months.sort();
+            currentSelectedMonth = newMonth;
+            saveData(true);
+            initMonthSelector();
+            renderEntryForm();
+        }
+    }
+
+    function renderAccountsTable() {
+        const tbody = document.getElementById("accountsTableBody");
+        tbody.innerHTML = "";
+        appData.accounts.forEach(acc => {
+            const tr = document.createElement("tr");
+            tr.className = "hover:bg-slate-50 transition";
+            tr.innerHTML = `
+                <td class="py-2.5 px-2 font-medium text-slate-800">${acc.name}</td>
+                <td class="py-2.5 px-2">
+                    <span class="inline-flex px-2 py-0.5 text-xs font-medium rounded ${acc.type === 'asset' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                        ${acc.category || (acc.type === 'asset' ? '台幣現金' : '負債與開銷')}
+                    </span>
+                </td>
+                <td class="py-2.5 px-2">
+                    <span class="inline-flex px-2 py-0.5 text-xs font-mono font-semibold rounded bg-slate-100 text-slate-700">
+                        ${acc.currency || 'TWD'}
+                    </span>
+                </td>
+                <td class="py-2.5 px-2 text-right space-x-2 whitespace-nowrap">
+                    <button onclick="renameAccount('${acc.id}')" class="text-xs text-blue-600 hover:text-blue-800 font-medium">命名</button>
+                    <button onclick="deleteAccount('${acc.id}')" class="text-xs text-rose-600 hover:text-rose-800 font-medium">刪除</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function addAccount() {
+        const name = document.getElementById("newAccountName").value.trim();
+        const type = document.getElementById("newAccountType").value;
+        const category = document.getElementById("newAccountCategory").value;
+        const currency = document.getElementById("newAccountCurrency").value;
+        if (!name) return alert("請輸入科目名稱！");
+
+        const newId = "acc_" + Date.now();
+        appData.accounts.push({ id: newId, name, type, category, currency });
+        saveData(true);
+        document.getElementById("newAccountName").value = "";
+        renderAccountsTable();
+        renderEntryForm();
+    }
+
+    function renameAccount(id) {
+        const acc = appData.accounts.find(a => a.id === id);
+        if (!acc) return;
+        const newName = prompt("請輸入新的科目名稱：", acc.name);
+        if (newName && newName.trim()) {
+            acc.name = newName.trim();
+            saveData(true);
+            renderAccountsTable();
+            renderEntryForm();
+        }
+    }
+
+    function deleteAccount(id) {
+        if (confirm("確定要刪除此科目嗎？歷月若有紀錄仍會保留在歷史備份中。")) {
+            appData.accounts = appData.accounts.filter(a => a.id !== id);
+            saveData(true);
+            renderAccountsTable();
+            renderEntryForm();
+        }
+    }
+
+    function renderCharts() {
+        const populatedMonths = appData.months.filter(m => appData.records[m] && Object.keys(appData.records[m]).length > 0);
+        const labels = populatedMonths;
+        const netWorthData = [];
+        const assetData = [];
+        const liabData = [];
+        const growthData = [];
+
+        labels.forEach(m => {
+            const t = calculateMonthTotals(m);
+            netWorthData.push(t.netWorth);
+            assetData.push(t.totalAssets);
+            liabData.push(t.totalLiabilities);
+            growthData.push(Number(calculateGrowthRate(m).toFixed(1)));
+        });
+
+        if (charts.netWorth) charts.netWorth.destroy();
+        if (charts.categoryBreakdown) charts.categoryBreakdown.destroy();
+        if (charts.assetBreakdown) charts.assetBreakdown.destroy();
+        if (charts.growthRate) charts.growthRate.destroy();
+
+        // 1. 淨值走勢
+        const ctx1 = document.getElementById("netWorthChart").getContext("2d");
+        charts.netWorth = new Chart(ctx1, {
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        type: 'line',
+                        label: '個人淨值',
+                        data: netWorthData,
+                        borderColor: '#2563eb',
+                        backgroundColor: 'rgba(37, 99, 235, 0.1)',
+                        borderWidth: 3,
+                        fill: true,
+                        tension: 0.3,
+                        yAxisID: 'y'
+                    },
+                    {
+                        type: 'bar',
+                        label: '總資產 (折合台幣)',
+                        data: assetData,
+                        backgroundColor: 'rgba(16, 185, 129, 0.6)',
+                        yAxisID: 'y'
+                    },
+                    {
+                        type: 'bar',
+                        label: '總負債與開銷',
+                        data: liabData,
+                        backgroundColor: 'rgba(244, 63, 94, 0.6)',
+                        yAxisID: 'y'
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                scales: {
+                    y: { ticks: { callback: v => isPrivacyMode ? '****' : '$' + (v / 10000).toLocaleString() + '萬' } }
+                }
+            }
+        });
+
+        const latestMonth = labels[labels.length - 1] || currentSelectedMonth;
+        document.getElementById("category-donut-label").textContent = latestMonth + " 統計";
+        document.getElementById("donut-month-label").textContent = latestMonth + " 統計";
+
+        // 2. 資產大類配置圓餅圖
+        const catTotals = {};
+        appData.accounts.filter(a => a.type === 'asset').forEach(acc => {
+            const twd = calculateAccountTWD(latestMonth, acc.id);
+            if (twd > 0) {
+                const cat = acc.category || '台幣現金';
+                catTotals[cat] = (catTotals[cat] || 0) + twd;
+            }
+        });
+        const catLabels = Object.keys(catTotals);
+        const catValues = Object.values(catTotals);
+        const catSumAll = catValues.reduce((a, b) => a + b, 0);
+
+        const ctxCat = document.getElementById("categoryBreakdownChart").getContext("2d");
+        charts.categoryBreakdown = new Chart(ctxCat, {
+            type: 'doughnut',
+            data: {
+                labels: catLabels,
+                datasets: [{
+                    data: catValues,
+                    backgroundColor: ['#3b82f6', '#f59e0b', '#10b981', '#8b5cf6', '#ec4899']
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom', labels: { boxWidth: 12, padding: 12, font: { size: 12 } } },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => ` ${ctx.label}: ${formatMoney(ctx.raw)} (${((ctx.raw / catSumAll) * 100).toFixed(1)}%)`
+                        }
+                    }
+                }
+            }
+        });
+
+        // 3. 各帳戶資產分佈（自動合併 <2% 為「其他」，圖例置底）
+        const rawAssets = [];
+        let totalAssetLatest = 0;
+        appData.accounts.filter(a => a.type === 'asset').forEach(acc => {
+            const twd = calculateAccountTWD(latestMonth, acc.id);
+            if (twd > 0) {
+                rawAssets.push({ name: acc.name, val: twd });
+                totalAssetLatest += twd;
+            }
+        });
+        rawAssets.sort((a, b) => b.val - a.val);
+
+        const assetLabels = [];
+        const assetValues = [];
+        let othersSum = 0;
+        rawAssets.forEach(item => {
+            if (totalAssetLatest > 0 && (item.val / totalAssetLatest) < 0.02) {
+                othersSum += item.val;
+            } else {
+                assetLabels.push(item.name);
+                assetValues.push(item.val);
+            }
+        });
+        if (othersSum > 0) {
+            assetLabels.push('其他 (<2%)');
+            assetValues.push(othersSum);
+        }
+
+        const ctx2 = document.getElementById("assetBreakdownChart").getContext("2d");
+        charts.assetBreakdown = new Chart(ctx2, {
+            type: 'doughnut',
+            data: {
+                labels: assetLabels,
+                datasets: [{
+                    data: assetValues,
+                    backgroundColor: [
+                        '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6',
+                        '#06b6d4', '#84cc16', '#f97316', '#14b8a6', '#6366f1', '#94a3b8'
+                    ]
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom', labels: { boxWidth: 11, padding: 10, font: { size: 11 } } },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => ` ${ctx.label}: ${formatMoney(ctx.raw)} (${((ctx.raw / totalAssetLatest) * 100).toFixed(1)}%)`
+                        }
+                    }
+                }
+            }
+        });
+
+        // 4. 成長率
+        const ctx3 = document.getElementById("growthRateChart").getContext("2d");
+        charts.growthRate = new Chart(ctx3, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: '成長率 (%)',
+                    data: growthData,
+                    backgroundColor: growthData.map(v => v >= 0 ? 'rgba(16, 185, 129, 0.8)' : 'rgba(239, 68, 68, 0.8)')
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { ticks: { callback: v => v + '%' } }
+                }
+            }
+        });
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+        initMonthSelector();
+        renderEntryForm();
+        renderAccountsTable();
+        applyPrivacyModeUI();
+    });
+</script>
+</body>
+</html>
