@@ -541,8 +541,12 @@
                 background_color: '#f8fafc',
                 theme_color: '#17253d',
                 icons: [
-							{ src: APP_CONFIG.iconUrl, sizes: '512x512', type: 'image/png', purpose: 'any' },
-							{ src: APP_CONFIG.iconUrl, sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+							{
+								src: APP_CONFIG.iconUrl,
+								sizes: '512x512',
+								type: 'image/png',
+								purpose: 'maskable'
+							}
 						]
             };
             const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
