@@ -30,6 +30,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
+	<link rel="manifest" href="./manifest.json?v=2">
     <style>
         :root {
             --primary-color: #2563eb;
@@ -531,31 +532,11 @@
     // =========================================================================
     let deferredInstallPrompt = null;
 
-    (function registerDynamicManifest() {
-        try {
-            const manifest = {
-                name: APP_CONFIG.appName,
-                short_name: APP_CONFIG.appShortName,
-                start_url: location.href,
-                display: 'standalone',
-                background_color: '#f8fafc',
-                theme_color: '#17253d',
-                icons: [
-							{
-								src: APP_CONFIG.iconUrl,
-								sizes: '512x512',
-								type: 'image/png',
-								purpose: 'maskable'
-							}
-						]
-            };
-            const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
-            const link = document.createElement('link');
-            link.rel = 'manifest';
-            link.href = URL.createObjectURL(blob);
-            document.head.appendChild(link);
-        } catch (e) { console.warn('Manifest 註冊略過', e); }
-    })();
+    
+	
+
+
+
 
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
