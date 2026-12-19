@@ -876,8 +876,8 @@
     function handleGoogleLogout() {
         if (confirm('確定要登出嗎？')) {
             if (typeof google !== 'undefined') google.accounts.id.disableAutoSelect();
-            ['myLoginEmail', 'myLoginName', 'myLoginPic', 'myDriveFolderId', 'myLastCloudSyncTime'].forEach(k => localStorage.removeItem(k));
-            driveAccessToken = null;
+            ['myLoginEmail', 'myLoginName', 'myLoginPic', 'myDriveFolderId', 'myLastCloudSyncTime', 'myLastCloudModifiedTime', 'myDriveAccessToken', 'myDriveTokenExpiry'].forEach(k => localStorage.removeItem(k));
+			driveAccessToken = null;
             driveTokenExpiry = 0;
             cachedTodayFileId = null;
             location.reload();
@@ -956,12 +956,12 @@
 
     async function findLatestBackupFile(folderId) {
         const q = `'${folderId}' in parents and name contains '${APP_CONFIG.backupPrefix}' and trashed=false`;
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime desc&pageSize=1`, {
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime desc&pageSize=1&fields=files(id,name,modifiedTime)`, {
             headers: { Authorization: `Bearer ${driveAccessToken}` }
         });
         if (res.status === 401) throw new Error('UNAUTHORIZED');
         const data = await res.json();
-        return (data.files && data.files.length > 0) ? data.files[0].id : null;
+        return (data.files && data.files.length > 0) ? data.files[0] : null;
     }
 
     async function autoSyncToCloud() {
@@ -993,13 +993,45 @@
 
         try {
             const folderId = await getOrCreateFolder();
+
+            // 🛡️ 防呆檢查：上傳前先比對雲端最新檔案的修改時間
+            const latestCloudFile = await findLatestBackupFile(folderId);
+            if (latestCloudFile && latestCloudFile.modifiedTime) {
+                const cloudTimeMs = new Date(latestCloudFile.modifiedTime).getTime();
+                const knownTimeStr = localStorage.getItem('myLastCloudModifiedTime');
+                const knownTimeMs = knownTimeStr ? new Date(knownTimeStr).getTime() : 0;
+
+                // 容許 2 秒誤差；若雲端明顯比這台裝置上次同步的還新，就攔截警告
+                if (cloudTimeMs > knownTimeMs + 2000) {
+                    const cloudDisplay = new Date(cloudTimeMs).toLocaleString('zh-TW', { hour12: false });
+                    const localDisplay = knownTimeMs
+                        ? new Date(knownTimeMs).toLocaleString('zh-TW', { hour12: false })
+                        : '尚未與雲端同步過';
+
+                    const forceOverwrite = confirm(
+                        `⚠️ 偵測到雲端有更新的備份檔！\n\n` +
+                        `雲端最新時間：${cloudDisplay}\n` +
+                        `本機同步時間：${localDisplay}\n\n` +
+                        `這代表你可能剛在另一台裝置更新過資料。\n` +
+                        `• 按「取消」：中止上傳（建議先到選單按「📥 還原下載」）\n` +
+                        `• 按「確定」：強制用這台裝置的資料覆蓋雲端`
+                    );
+
+                    if (!forceOverwrite) {
+                        hasPendingLocalChanges = true;
+                        showCloudToast('⚠️ 已中止上傳，建議先按「📥 還原下載」');
+                        return false;
+                    }
+                }
+            }
+
             const now = new Date();
             const todayStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
             const fileName = `${APP_CONFIG.backupPrefix}_${todayStr}.json`;
 
             const fileId = await findTodaysBackupFile(folderId, fileName, todayStr);
             if (fileId) {
-                const patchRes = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
+                const patchRes = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media&fields=id,modifiedTime`, {
                     method: 'PATCH',
                     headers: { Authorization: `Bearer ${driveAccessToken}`, 'Content-Type': 'application/json' },
                     body: fileContent
@@ -1009,6 +1041,10 @@
                     cachedTodayFileId = null;
                     needsResyncAfterCurrent = true;
                 } else if (patchRes.ok) {
+                    const updated = await patchRes.json();
+                    if (updated && updated.modifiedTime) {
+                        localStorage.setItem('myLastCloudModifiedTime', updated.modifiedTime);
+                    }
                     syncOk = true;
                 }
             } else {
@@ -1016,7 +1052,7 @@
                 const form = new FormData();
                 form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
                 form.append('file', new Blob([fileContent], { type: 'application/json' }));
-                const postRes = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+                const postRes = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime', {
                     method: 'POST',
                     headers: { Authorization: `Bearer ${driveAccessToken}` },
                     body: form
@@ -1027,6 +1063,9 @@
                     if (created && created.id) {
                         cachedTodayDate = todayStr;
                         cachedTodayFileId = created.id;
+                    }
+                    if (created && created.modifiedTime) {
+                        localStorage.setItem('myLastCloudModifiedTime', created.modifiedTime);
                     }
                     syncOk = true;
                 }
@@ -1053,8 +1092,12 @@
         }
         return syncOk;
     }
-
-    async function syncFromCloud(isSilent = false) {
+	
+	
+	
+	
+	
+async function syncFromCloud(isSilent = false) {
         if (!isDriveTokenValid()) {
             if (!isSilent) authorizeDrive('restore');
             return;
@@ -1066,12 +1109,12 @@
 
         try {
             const folderId = await getOrCreateFolder();
-            const latestFileId = await findLatestBackupFile(folderId);
-            if (!latestFileId) {
+            const latestFile = await findLatestBackupFile(folderId);
+            if (!latestFile) {
                 if (!isSilent) alert('☁️ 雲端資料夾目前尚無備份檔案！');
                 return;
             }
-            const res = await fetch(`https://www.googleapis.com/drive/v3/files/${latestFileId}?alt=media`, {
+            const res = await fetch(`https://www.googleapis.com/drive/v3/files/${latestFile.id}?alt=media`, {
                 headers: { Authorization: `Bearer ${driveAccessToken}` }
             });
             if (res.status === 401) throw new Error('UNAUTHORIZED');
@@ -1080,6 +1123,9 @@
             if (applyBackupPayload(imported)) {
                 hasPendingLocalChanges = false;
                 localStorage.setItem('myLastCloudSyncTime', new Date().toISOString());
+                if (latestFile.modifiedTime) {
+                    localStorage.setItem('myLastCloudModifiedTime', latestFile.modifiedTime);
+                }
                 updateCloudStatusUI();
                 if (!isSilent) alert('📥 雲端資料同步完成！');
             } else {
