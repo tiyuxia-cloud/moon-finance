@@ -30,7 +30,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-	<link rel="manifest" href="./manifest.json?v=2">
+    <link rel="manifest" href="./manifest.json?v=3">
     <style>
         :root {
             --primary-color: #2563eb;
@@ -196,17 +196,6 @@
             background: #fff; width: 100%; max-width: 400px; padding: 20px;
             border-radius: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);
             animation: fadeIn 0.2s forwards;
-        }
-
-        /* 隱藏 Netlify 自動插入的浮動標籤 */
-        a[href*="netlify.com"],
-        iframe[src*="netlify"],
-        [class*="netlify"],
-        [id*="netlify"] {
-            display: none !important;
-            visibility: hidden !important;
-            opacity: 0 !important;
-            pointer-events: none !important;
         }
     </style>
 </head>
@@ -411,8 +400,6 @@
 
     <!-- 頁面 3: 帳戶與科目設定 -->
     <section id="page-settings" class="page-content space-y-5">
-        
-
         <!-- 自訂帳戶科目管理 -->
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
             <h2 class="text-base font-bold text-slate-800 mb-1.5">⚙️ 自訂帳戶科目管理</h2>
@@ -474,7 +461,7 @@
 
     <!-- 隱私權政策連結（Google OAuth 審查規範） -->
     <div class="text-center py-5 text-xs text-slate-400">
-        個人淨值記帳系統 · <a href="/privacy.html" class="text-blue-500 hover:underline">隱私權政策 (Privacy Policy)</a>
+        個人淨值記帳系統 · <a href="./privacy.html" class="text-blue-500 hover:underline">隱私權政策 (Privacy Policy)</a>
     </div>
 </main>
 
@@ -513,15 +500,9 @@
     const ASSET_CATEGORIES = ['台幣現金', '外幣存款', '投資理財', '虛擬貨幣'];
 
     // =========================================================================
-    // 📲 2. 安裝到手機 (PWA Manifest 動態註冊 + 安裝引導)
+    // 📲 2. 安裝到手機 (PWA 安裝引導)
     // =========================================================================
     let deferredInstallPrompt = null;
-
-    
-	
-
-
-
 
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
@@ -687,12 +668,11 @@
     }
 
     // =========================================================================
-    // ☁️ 5. Google 帳戶登入與雲端硬碟備份／還原引擎
+    // ☁️ 5. Google 帳戶登入與雲端硬碟備份／還原引擎（含憑證保留與防覆蓋檢查）
     // =========================================================================
     let tokenClient = null;
     let driveAccessToken = localStorage.getItem('myDriveAccessToken') || null;
-	let driveTokenExpiry = parseInt(localStorage.getItem('myDriveTokenExpiry'), 10) || 0;
-    let driveTokenExpiry = 0;
+    let driveTokenExpiry = parseInt(localStorage.getItem('myDriveTokenExpiry'), 10) || 0;
     let pendingDriveAction = null;
     let isCloudSyncing = false;
     let needsResyncAfterCurrent = false;
@@ -784,9 +764,9 @@
         driveAccessToken = null;
         driveTokenExpiry = 0;
         cachedTodayFileId = null;
+        localStorage.removeItem('myDriveAccessToken');
+        localStorage.removeItem('myDriveTokenExpiry');
         updateCloudStatusUI();
-		localStorage.removeItem('myDriveAccessToken');
-		localStorage.removeItem('myDriveTokenExpiry');
     }
 
     window.addEventListener('load', () => {
@@ -802,10 +782,8 @@
                     const expiresIn = parseInt(tokenResponse.expires_in, 10) || 3600;
                     driveTokenExpiry = Date.now() + Math.max(60, expiresIn - 60) * 1000;
                     localStorage.setItem('myDriveAccessToken', driveAccessToken);
-					localStorage.setItem('myDriveTokenExpiry', String(driveTokenExpiry));
-					
-					
-					hasShownOfflineToast = false;
+                    localStorage.setItem('myDriveTokenExpiry', String(driveTokenExpiry));
+                    hasShownOfflineToast = false;
                     hideCloudToast();
 
                     await fetchUserInfo(driveAccessToken);
@@ -876,8 +854,17 @@
     function handleGoogleLogout() {
         if (confirm('確定要登出嗎？')) {
             if (typeof google !== 'undefined') google.accounts.id.disableAutoSelect();
-            ['myLoginEmail', 'myLoginName', 'myLoginPic', 'myDriveFolderId', 'myLastCloudSyncTime', 'myLastCloudModifiedTime', 'myDriveAccessToken', 'myDriveTokenExpiry'].forEach(k => localStorage.removeItem(k));
-			driveAccessToken = null;
+            [
+                'myLoginEmail',
+                'myLoginName',
+                'myLoginPic',
+                'myDriveFolderId',
+                'myLastCloudSyncTime',
+                'myLastCloudModifiedTime',
+                'myDriveAccessToken',
+                'myDriveTokenExpiry'
+            ].forEach(k => localStorage.removeItem(k));
+            driveAccessToken = null;
             driveTokenExpiry = 0;
             cachedTodayFileId = null;
             location.reload();
@@ -891,13 +878,10 @@
         }
         pendingDriveAction = afterAction;
         const savedEmail = localStorage.getItem('myLoginEmail');
-        
-		const reqOpts = (savedEmail && savedEmail !== 'local_user')
-			? { hint: savedEmail, prompt: '' }
-			: {};
-		
-		
-		tokenClient.requestAccessToken(reqOpts);
+        const reqOpts = (savedEmail && savedEmail !== 'local_user')
+            ? { hint: savedEmail, prompt: '' }
+            : {};
+        tokenClient.requestAccessToken(reqOpts);
     }
 
     async function getOrCreateFolder() {
@@ -1092,12 +1076,8 @@
         }
         return syncOk;
     }
-	
-	
-	
-	
-	
-async function syncFromCloud(isSilent = false) {
+
+    async function syncFromCloud(isSilent = false) {
         if (!isDriveTokenValid()) {
             if (!isSilent) authorizeDrive('restore');
             return;
@@ -1252,19 +1232,16 @@ async function syncFromCloud(isSilent = false) {
         }
     }
 
-	function detectDefaultMonth(data) {
-		const now = new Date();
-		// 改抓「上個月」（固定設為 1 號，避免 3/31 往前推算時跨月出錯，1 月也會自動退回去年 12 月）
-		const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-		const ym = `${prev.getFullYear()}/${String(prev.getMonth() + 1).padStart(2, '0')}`;
-		if (data.months.includes(ym)) return ym;
-		const populated = data.months.filter(m => data.records[m] && Object.keys(data.records[m]).length > 0);
-		if (populated.length > 0) return populated[populated.length - 1];
-		return data.months[data.months.length - 1] || ym;
-	}
-   
-   
-   
+    function detectDefaultMonth(data) {
+        const now = new Date();
+        // 改抓「上個月」（固定設為 1 號，避免 3/31 往前推算時跨月出錯，1 月也會自動退回去年 12 月）
+        const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const ym = `${prev.getFullYear()}/${String(prev.getMonth() + 1).padStart(2, '0')}`;
+        if (data.months.includes(ym)) return ym;
+        const populated = data.months.filter(m => data.records[m] && Object.keys(data.records[m]).length > 0);
+        if (populated.length > 0) return populated[populated.length - 1];
+        return data.months[data.months.length - 1] || ym;
+    }
 
     let appData = loadAppData();
     let currentSelectedMonth = detectDefaultMonth(appData);
